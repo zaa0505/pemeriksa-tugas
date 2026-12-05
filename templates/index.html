@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pemeriksa Tugas Instan (OCR)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen p-4 md:p-8">
+
+<div class="max-w-3xl mx-auto space-y-6">
+    <!-- Header -->
+    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+        <h1 class="text-2xl font-bold text-slate-900">Pemeriksa Tugas Instan</h1>
+        <p class="text-sm text-slate-500 mt-1">Tanpa database • Multi-pengguna • Mendukung angka, isian singkat & deskripsi</p>
+    </div>
+
+    <!-- Step 1: Input Kunci Jawaban -->
+    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+        <div class="flex justify-between items-center mb-4">
+            <h2 class="text-lg font-semibold text-slate-800">1. Input Kunci Jawaban</h2>
+            <button onclick="tambahSoal()" class="text-sm bg-blue-50 text-blue-600 hover:bg-blue-100 px-3 py-1.5 rounded-lg font-medium transition">
+                + Tambah Nomor
+            </button>
+        </div>
+
+        <div id="daftar-kunci" class="space-y-3">
+            <div class="flex gap-2 items-center baris-soal">
+                <span class="w-8 font-bold text-slate-400">1.</span>
+                <input type="text" placeholder="Masukkan jawaban benar soal no 1..." class="input-kunci w-full border border-slate-200 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-blue-500">
+            </div>
+        </div>
+
+        <button onclick="simpanKunci()" class="mt-4 w-full bg-slate-900 hover:bg-slate-800 text-white font-medium py-2.5 rounded-xl transition text-sm">
+            Simpan Kunci Jawaban
+        </button>
+        <p id="status-kunci" class="text-xs text-emerald-600 mt-2 hidden font-medium">✓ Kunci jawaban tersimpan di perangkat ini.</p>
+    </div>
+
+    <!-- Step 2: Scan / Foto Lembar Jawaban -->
+    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+        <h2 class="text-lg font-semibold text-slate-800 mb-2">2. Scan / Foto Lembar Jawaban</h2>
+        <p class="text-xs text-slate-500 mb-4">Pastikan format tulisan di kertas diawali nomor, contoh: <b>1. 20</b> atau <b>2. Proses tumbuhan membuat makanan</b></p>
+
+        <div class="flex flex-col sm:flex-row gap-3 mb-4">
+            <button onclick="bukaKamera()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2.5 px-4 rounded-xl text-sm font-medium transition">
+                Buka Kamera
+            </button>
+            <label class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 px-4 rounded-xl text-sm font-medium text-center cursor-pointer transition">
+                Pilih File Foto
+                <input type="file" accept="image/*" onchange="uploadGambar(event)" class="hidden">
+            </label>
+        </div>
+
+        <!-- Area Preview Kamera / Gambar -->
+        <div id="area-kamera" class="hidden space-y-3">
+            <video id="video" autoplay playsinline class="w-full rounded-xl bg-black max-h-80 object-contain"></video>
+            <button onclick="jepretFoto()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl text-sm font-semibold">
+                Ambil Foto & Periksa
+            </button>
+        </div>
+
+        <canvas id="canvas" class="hidden"></canvas>
+        <img id="preview-img" class="hidden w-full max-h-80 object-contain rounded-xl border border-slate-200 mt-3">
+
+        <div id="loading" class="hidden text-center py-6">
+            <div class="inline-block animate-spin rounded-full h-6 w-6 border-2 border-blue-600 border-t-transparent"></div>
+            <p class="text-sm text-slate-500 mt-2">Sedang membaca tulisan & mencocokkan nilai...</p>
+        </div>
+    </div>
+
+    <!-- Step 3: Hasil Penilaian -->
+    <div id="hasil-box" class="hidden bg-white p-6 rounded-2xl shadow-sm border border-slate-100 space-y-4">
+        <div class="flex justify-between items-center border-b border-slate-100 pb-4">
+            <div>
+                <h2 class="text-lg font-semibold text-slate-800">Hasil Penilaian</h2>
+                <p class="text-xs text-slate-500">Klik tombol Benar/Salah jika ingin mengoreksi manual</p>
+            </div>
+            <div class="text-right">
+                <span class="text-xs text-slate-400 block">Nilai Akhir</span>
+                <span id="nilai-akhir" class="text-3xl font-bold text-blue-600">0</span>
+            </div>
+        </div>
+
+        <div id="rincian-hasil" class="space-y-3"></div>
+
+        <details class="text-xs text-slate-500 bg-slate-50 p-3 rounded-xl">
+            <summary class="cursor-pointer font-medium">Lihat Teks Mentah Hasil Scan OCR</summary>
+            <pre id="teks-mentah" class="mt-2 whitespace-pre-wrap font-mono text-slate-600"></pre>
+        </details>
+    </div>
+</div>
+
+<script>
+    let jumlahSoal = 1;
+    let streamKamera = null;
+    let detailSekarang = [];
+
+    // Muat ulang kunci jawaban yang tersimpan di browser saat halaman dibuka
+    window.addEventListener('DOMContentLoaded', () => {
+        const tersimpan = localStorage.getItem('kunci_tugas_sementara');
+        if (tersimpan) {
+            try {
+                const dataKunci = JSON.parse(tersimpan);
+                const nomorList = Object.keys(dataKunci).map(Number).sort((a, b) => a - b);
+                if (nomorList.length > 0) {
+                    const maxNomor = Math.max(...nomorList);
+                    while (jumlahSoal < maxNomor) {
+                        tambahSoal();
+                    }
+                    const inputs = document.querySelectorAll('.input-kunci');
+                    nomorList.forEach(no => {
+                        if (inputs[no - 1]) {
+                            inputs[no - 1].value = dataKunci[no];
+                        }
+                    });
+                }
+            } catch (e) {}
+        }
+    });
+
+    function tambahSoal() {
+        jumlahSoal++;
+        const container = document.getElementById('daftar-kunci');
+        const div = document.createElement('div');
+        div.className = 'flex gap-2 items-center baris-soal';
+        div.innerHTML = `
+            <span class="w-8 font-bold text-slate-400">${jumlahSoal}.</span>
+            <input type="text" placeholder="Masukkan jawaban benar soal no ${jumlahSoal}..." class="input-kunci w-full border border-slate-200 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-blue-500">
+        `;
+        container.appendChild(div);
+    }
+
+    function ambilPayloadKunci() {
+        const inputs = document.querySelectorAll('.input-kunci');
+        const payload = {};
+        inputs.forEach((inp, idx) => {
+            if (inp.value.trim() !== '') {
+                payload[idx + 1] = inp.value.trim();
+            }
+        });
+        return payload;
+    }
+
+    function simpanKunci() {
+        const payload = ambilPayloadKunci();
+        localStorage.setItem('kunci_tugas_sementara', JSON.stringify(payload));
+        const status = document.getElementById('status-kunci');
+        status.innerText = `✓ ${Object.keys(payload).length} kunci jawaban tersimpan di perangkat ini.`;
+        status.classList.remove('hidden');
+        setTimeout(() => status.classList.add('hidden'), 3000);
+    }
+
+    async function bukaKamera() {
+        const area = document.getElementById('area-kamera');
+        const video = document.getElementById('video');
+        area.classList.remove('hidden');
+        document.getElementById('preview-img').classList.add('hidden');
+
+        try {
+            streamKamera = await navigator.mediaDevices.getUserMedia({ 
+                video: { facingMode: 'environment' } 
+            });
+            video.srcObject = streamKamera;
+        } catch (err) {
+            alert("Gagal mengakses kamera. Pastikan izin diberikan atau gunakan tombol 'Pilih File Foto'.");
+        }
+    }
+
+    function jepretFoto() {
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const maxWidth = 1000;
+        const scale = Math.min(1, maxWidth / video.videoWidth);
+        canvas.width = video.videoWidth * scale;
+        canvas.height = video.videoHeight * scale;
+
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        
+        if (streamKamera) {
+            streamKamera.getTracks().forEach(track => track.stop());
+        }
+        document.getElementById('area-kamera').classList.add('hidden');
+        
+        const preview = document.getElementById('preview-img');
+        preview.src = dataUrl;
+        preview.classList.remove('hidden');
+
+        kirimKeServer(dataUrl);
+    }
+
+    function uploadGambar(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const img = new Image();
+            img.onload = function() {
+                const canvas = document.getElementById('canvas');
+                const maxWidth = 1000;
+                const scale = Math.min(1, maxWidth / img.width);
+                canvas.width = img.width * scale;
+                canvas.height = img.height * scale;
+
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                const compressedUrl = canvas.toDataURL('image/jpeg', 0.8);
+
+                const preview = document.getElementById('preview-img');
+                preview.src = compressedUrl;
+                preview.classList.remove('hidden');
+
+                kirimKeServer(compressedUrl);
+            };
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    }
+
+    async function kirimKeServer(base64Image) {
+        const kunci = ambilPayloadKunci();
+        if (Object.keys(kunci).length === 0) {
+            alert("Isi minimal 1 kunci jawaban terlebih dahulu!");
+            return;
+        }
+
+        document.getElementById('loading').classList.remove('hidden');
+        document.getElementById('hasil-box').classList.add('hidden');
+
+        try {
+            const res = await fetch('/scan_jawaban', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ image: base64Image, kunci: kunci })
+            });
+            const data = await res.json();
+
+            if (!res.ok) {
+                alert(data.error || "Terjadi kesalahan");
+                return;
+            }
+
+            tampilkanHasil(data);
+        } catch (err) {
+            alert("Gagal memproses gambar. Periksa koneksi internet Anda.");
+        } finally {
+            document.getElementById('loading').classList.add('hidden');
+        }
+    }
+
+    function tampilkanHasil(data) {
+        document.getElementById('hasil-box').classList.remove('hidden');
+        document.getElementById('teks-mentah').innerText = data.teks_mentah;
+        detailSekarang = data.detail;
+        renderRincian();
+    }
+
+    function ubahStatusManual(index, skorBaru) {
+        detailSekarang[index].skor = skorBaru;
+        detailSekarang[index].status = skorBaru === 100 ? 'Benar (Manual)' : 'Salah (Manual)';
+        renderRincian();
+    }
+
+    function renderRincian() {
+        const container = document.getElementById('rincian-hasil');
+        container.innerHTML = '';
+        let totalSkor = 0;
+
+        detailSekarang.forEach((item, idx) => {
+            totalSkor += item.skor;
+            const badgeColor = item.skor >= 70 ? 'bg-emerald-100 text-emerald-700' : 
+                               (item.skor >= 45 ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700');
+
+            container.innerHTML += `
+                <div class="p-3.5 rounded-xl border border-slate-100 bg-slate-50/50 flex justify-between items-center gap-4">
+                    <div class="space-y-1 text-sm">
+                        <div class="font-semibold text-slate-800">Soal #${item.nomor}</div>
+                        <div class="text-xs text-slate-500">Kunci: <span class="text-slate-700 font-medium">${item.kunci}</span></div>
+                        <div class="text-xs text-slate-500">Terbaca: <span class="text-slate-900 font-medium">${item.jawaban_siswa}</span></div>
+                    </div>
+                    <div class="flex flex-col items-end gap-2 shrink-0">
+                        <span class="px-2.5 py-1 rounded-lg text-xs font-bold ${badgeColor}">
+                            ${item.status} (${item.skor}%)
+                        </span>
+                        <div class="flex gap-1">
+                            <button onclick="ubahStatusManual(${idx}, 100)" class="text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-200 border border-emerald-200">✓ Benar</button>
+                            <button onclick="ubahStatusManual(${idx}, 0)" class="text-[11px] px-2 py-0.5 rounded bg-rose-50 text-rose-700 hover:bg-rose-200 border border-rose-200">✕ Salah</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+
+        const nilaiAkhir = detailSekarang.length > 0 ? (totalSkor / detailSekarang.length).toFixed(1) : 0;
+        document.getElementById('nilai-akhir').innerText = nilaiAkhir;
+    }
+</script>
+</body>
+</html>
